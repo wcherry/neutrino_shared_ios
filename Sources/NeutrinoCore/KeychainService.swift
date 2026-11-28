@@ -66,15 +66,23 @@ public enum KeychainService {
     }
 
     nonisolated(unsafe) private static var backend: Backend?
+    nonisolated(unsafe) private static var backendSharesIdentity = false
 
     /// Routes every operation to an in-memory store. Tests only.
     ///
     /// Returns the store so a test can inspect or seed it directly.
+    ///
+    /// `sharingIdentityAcrossApps` stands in for a usable cross-app entitlement. A test bundle has
+    /// none, so without it `sharesIdentityAcrossApps` is false and every shared-keyring path is
+    /// skipped. Switching `NeutrinoApp.configure(_:)` between two apps over one store then behaves
+    /// like two co-installed apps: their `.app` items are apart by prefix, their `.shared` items
+    /// are the same item.
     @discardableResult
-    public static func installInMemoryBackendForTesting() -> Backend {
+    public static func installInMemoryBackendForTesting(sharingIdentityAcrossApps: Bool = false) -> Backend {
         let store = InMemoryBackend()
         lock.lock()
         backend = store
+        backendSharesIdentity = sharingIdentityAcrossApps
         lock.unlock()
         return store
     }
@@ -83,6 +91,7 @@ public enum KeychainService {
     public static func removeTestingBackend() {
         lock.lock()
         backend = nil
+        backendSharesIdentity = false
         lock.unlock()
     }
 
@@ -244,7 +253,12 @@ public enum KeychainService {
     ///
     /// The UI asks this before offering to adopt or publish a key, so a build whose entitlement is
     /// missing shows nothing rather than a button that fails.
-    public static var sharesIdentityAcrossApps: Bool { sharedAccessGroup != nil }
+    public static var sharesIdentityAcrossApps: Bool {
+        lock.lock()
+        let testing = backend.map { _ in backendSharesIdentity }
+        lock.unlock()
+        return testing ?? (sharedAccessGroup != nil)
+    }
 
     /// Re-probes the entitlements. Call after `NeutrinoApp.configure(_:)` if anything may have
     /// touched the Keychain first; the app's `init()` ordering normally makes this unnecessary.
@@ -447,6 +461,31 @@ public enum KeychainService {
             return nil
         }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Whether an item exists: `true`, `false`, or `nil` when the Keychain could not say.
+    ///
+    /// `load` answers nil for both "no such item" and "could not read it" — a device still locked
+    /// since boot, an entitlement refused. That is fine for a read that simply goes without. It is
+    /// not fine for a caller about to *delete* something because an item is absent, and that caller
+    /// asks this instead: only `errSecItemNotFound` is a "no".
+    public static func exists(forKey key: String, scope: Scope = .app) -> Bool? {
+        if let backend = activeBackend { return backend.load(forKey: backendKey(key, scope)) != nil }
+        var query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrAccount: key,
+            kSecReturnAttributes: true,
+            kSecMatchLimit: kSecMatchLimitOne
+        ]
+        if case .shared = scope {
+            query[kSecAttrService] = NeutrinoAppConfig.sharedKeychainService
+        }
+        var result: AnyObject?
+        switch secItemCopyMatching(query, &result) {
+        case errSecSuccess:      return true
+        case errSecItemNotFound: return false
+        default:                 return nil
+        }
     }
 
     /// Every shared-keyring account name present on this device.

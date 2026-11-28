@@ -97,8 +97,20 @@ public enum KeyArchive {
     ///
     /// Replace rather than merge: the caller has just rebuilt the set from the account's key file,
     /// which is authoritative, and merging would make a key dropped there impossible to drop here.
+    ///
+    /// The versions are then published to the cross-app keyring, like `KeyImportService.storeKeys`.
+    /// That merge can bring back a version another app holds, which is the point: a version this
+    /// device can open is never worth dropping.
     @discardableResult
     public static func store(_ keys: [StoredKeyPair]) -> Bool {
+        let ok = storeLocally(keys)
+        if ok { SharedKeyringMirror.reconcile(.explicitWrite) }
+        return ok
+    }
+
+    /// `store(_:)` without publishing. For `SharedKeyringMirror`, which is the thing publishing.
+    @discardableResult
+    static func storeLocally(_ keys: [StoredKeyPair]) -> Bool {
         var seen = Set<Int>()
         let unique = keys
             .sorted { $0.version < $1.version }

@@ -117,10 +117,15 @@ public enum KeyImportService {
     /// The three-item form: this bundle is the *active* keypair, and retired versions live beside
     /// it in `KeyArchive`. An app on the keyring model wants `storeKeys(_:userId:)` instead — see
     /// the note on the two models in `Keyring.swift`.
+    ///
+    /// Also published to the cross-app keyring (see `SharedKeyringMirror`), so the other Neutrino
+    /// apps on this device have the key without importing it again. That part never fails the
+    /// import: the split store above is what this app reads.
     public static func storeKeys(_ bundle: KeyBundle) {
         KeychainService.save(bundle.publicKey,  forKey: publicKeyKeychainKey)
         KeychainService.save(bundle.privateKey, forKey: privateKeyKeychainKey)
         KeychainService.save(bundle.keyVersion, forKey: keyVersionKeychainKey)
+        SharedKeyringMirror.reconcile(.explicitWrite)
     }
 
     /// Adopt an imported keypair as this device's keyring and store it.
@@ -158,8 +163,13 @@ public enum KeyImportService {
     ///
     /// Split store only. An app on the keyring model asks `hasStoredKeyring()` — these two read
     /// different Keychain items and a keyring app calling this gets `false` with a key installed.
+    ///
+    /// First brings the split store up to date from the cross-app keyring, so a key imported in
+    /// another Neutrino app is here by the time the answer is given. Throttled — see
+    /// `SharedKeyringMirror.reconcileIfDue()`.
     public static func hasStoredKeys() -> Bool {
-        NeutrinoStorage.hasStoredKeys()
+        SharedKeyringMirror.reconcileIfDue()
+        return NeutrinoStorage.hasStoredKeys()
     }
 
     /// True when this device holds a keyring.
@@ -175,6 +185,7 @@ public enum KeyImportService {
 
     /// Reads the stored bundle back, or nil when any part is missing.
     public static func storedKeys() -> KeyBundle? {
+        SharedKeyringMirror.reconcileIfDue()
         guard let publicKey  = KeychainService.load(forKey: publicKeyKeychainKey),
               let privateKey = KeychainService.load(forKey: privateKeyKeychainKey),
               let keyVersion = KeychainService.load(forKey: keyVersionKeychainKey) else {
@@ -201,6 +212,15 @@ public enum KeyImportService {
     /// number rather than as a bare failure, because "this document needs key version 2" is
     /// actionable and "could not decrypt" is not.
     public static func keyPair(forVersion version: Int) -> KeyLookup {
+        let lookup = localKeyPair(forVersion: version)
+        if case .found = lookup { return lookup }
+        // Another app may hold the version this one lacks — a rotation it saw first. Worth a
+        // Keychain round trip on a miss, which is otherwise an error screen.
+        SharedKeyringMirror.reconcile(.routine)
+        return localKeyPair(forVersion: version)
+    }
+
+    private static func localKeyPair(forVersion version: Int) -> KeyLookup {
         guard let active = storedKeys() else { return .noKey }
         if activeKeyVersion() == version {
             return .found(publicKey: active.publicKey, privateKey: active.privateKey)
@@ -211,7 +231,12 @@ public enum KeyImportService {
         return .missingVersion(version)
     }
 
-    /// Forget the split store — the active keypair and the retired keys beside it.
+    /// Forget the split store — the active keypair and the retired keys beside it — and the
+    /// cross-app keyring it is mirrored to.
+    ///
+    /// Device-wide, for the same reason as `removeKeyring()`: the other Neutrino apps read the
+    /// same key, so removing it here and leaving it there would make the button untrue. The other
+    /// split-store apps drop their own copies on their next check (see `SharedKeyringMirror`).
     ///
     /// Split store only; a keyring app wants `removeKeyring()`. Calling the wrong one leaves the
     /// key in place and reports success, which is the worst possible outcome for a button labelled
@@ -223,6 +248,7 @@ public enum KeyImportService {
         // The retired keys are worth no less than the active one and are opened by the same
         // person; forgetting the identity has to forget all of it.
         KeyArchive.clear()
+        SharedKeyringMirror.removeShared()
     }
 
     /// Forget this device's keyring — every version at once, since they are one item, and every

@@ -108,6 +108,8 @@ extension KeyImportService {
     /// only, like the rest of this type.
     public static func correctActiveKeyVersion(_ version: Int) {
         KeychainService.save(String(version), forKey: keyVersionKeychainKey)
+        // The shared copy was filed under the wrong number too; this drops it from there.
+        SharedKeyringMirror.reconcile(.explicitWrite)
     }
 }
 
