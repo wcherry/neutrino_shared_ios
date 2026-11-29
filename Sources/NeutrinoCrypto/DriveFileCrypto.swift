@@ -175,7 +175,9 @@ public enum DriveFileCrypto {
     /// The chunk size Neutrino Photos iOS writes its chunked bodies with.
     public static let photosChunkSize = 1 << 20
     static let neb1PrefixBytes = 20
-    static let neb1HeaderBytes = 44
+    /// A NEB1 header's size: the 20-byte prefix plus the 24-byte secretstream header. A reader that
+    /// fetches a body's first bytes to tell its shape needs this many.
+    public static let neb1HeaderBytes = 44
 
     /// Which kind of NEB1 failure: only a structural one may fall through to another shape.
     enum ChunkedFailure: Error { case header, authentication }
@@ -194,7 +196,11 @@ public enum DriveFileCrypto {
                                    chunkSize: Int = neb1DefaultChunkSize) throws -> Data {
         var out = Data()
         try encryptNEB1(length: UInt64(plaintext.count), dek: dek, chunkSize: chunkSize,
-                        read: { offset, count in plaintext.subdata(in: offset..<offset + count) },
+                        read: { offset, count in
+                            // From the slice's own start: `plaintext` may be cut out of a larger buffer.
+                            let start = plaintext.startIndex + offset
+                            return plaintext.subdata(in: start..<start + count)
+                        },
                         write: { out.append(contentsOf: $0) })
         return out
     }
@@ -208,7 +214,11 @@ public enum DriveFileCrypto {
                                    writing write: (Bytes) throws -> Void) throws -> Int {
         var written = 0
         try encryptNEB1(length: UInt64(plaintext.count), dek: dek, chunkSize: chunkSize,
-                        read: { offset, count in plaintext.subdata(in: offset..<offset + count) },
+                        read: { offset, count in
+                            // From the slice's own start: `plaintext` may be cut out of a larger buffer.
+                            let start = plaintext.startIndex + offset
+                            return plaintext.subdata(in: start..<start + count)
+                        },
                         write: { bytes in try write(bytes); written += bytes.count })
         return written
     }
@@ -311,8 +321,11 @@ public enum DriveFileCrypto {
         let header = try NEB1Header(Bytes(data.prefix(neb1HeaderBytes)), totalLength: UInt64(data.count))
         var out = Data()
         out.reserveCapacity(header.plaintextLength)
+        // Offsets from the start of the body, not from 0: `data` may be a slice of a larger buffer
+        // (a multipart part, a `dropFirst`), whose indices start wherever the slice did.
+        let base = data.startIndex
         try decryptNEB1Chunks(header, dek: dek,
-                              read: { offset, count in Bytes(data.subdata(in: offset..<offset + count)) },
+                              read: { offset, count in Bytes(data.subdata(in: base + offset..<base + offset + count)) },
                               write: { out.append(contentsOf: $0) })
         return out
     }
