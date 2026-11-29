@@ -174,6 +174,14 @@ public final class KeyringStore {
 
     public var hasKeyring: Bool { load() != nil }
 
+    /// Drop the cached keyring, because the shared item was written outside this store.
+    ///
+    /// `SharedKeyringMirror` writes the shared item from whichever thread a split-store call came
+    /// in on. Only an app on both models — Calendar — has a cache here to go stale.
+    nonisolated static func sharedItemChanged() {
+        Task { @MainActor in shared.cached = nil }
+    }
+
     /// The keypair new work is sealed to.
     public func activeKeyPair() -> (publicKey: [UInt8], secretKey: [UInt8], version: Int)? {
         guard let entry = load()?.active else { return nil }
@@ -238,7 +246,12 @@ public final class KeyringStore {
                 ok = KeychainService.save(json, forKey: Self.keyringKeychainKey)
             }
 
-            if ok { cached = merged }
+            if ok {
+                cached = merged
+                // A split-store reader in this process should see the new key on its next call,
+                // not after the mirror's throttle runs out.
+                SharedKeyringMirror.markStale()
+            }
             logger.info("store: keyring saved, shared=\(self.sharedAccount != nil, privacy: .public), versions=\(merged.entries.count, privacy: .public)")
             return ok
         } catch {
@@ -370,6 +383,7 @@ public final class KeyringStore {
             removed = KeychainService.delete(forKey: account, scope: .shared)
         }
         removed = KeychainService.delete(forKey: Self.keyringKeychainKey) || removed
+        SharedKeyringMirror.markStale()
         cached = nil
         boundUserID = nil
         logger.info("removeKeyringEverywhere: removed=\(removed, privacy: .public)")
