@@ -207,6 +207,144 @@ final class ChunkedFileCryptoTests: XCTestCase {
         }
     }
 
+    func testEveryCaseOpensFromASliceOfALargerBuffer() throws {
+        // A body cut out of something bigger — a multipart part, a `dropFirst` — has indices that
+        // do not start at 0. Reading it as if they did trapped on NEB1.
+        for c in Self.vectors.cases {
+            let padded = Data(repeating: 0xEE, count: 7) + data(c.ciphertext) + Data(repeating: 0xEE, count: 3)
+            let slice = padded.subdata(in: 0..<padded.count)[7..<(padded.count - 3)]
+            XCTAssertNotEqual(slice.startIndex, 0)
+            let plain = try DriveFileCrypto.decrypt(slice, dek: dek, chunkSize: c.chunkSize)
+            XCTAssertEqual(sha256(plain), c.sha256, c.name)
+        }
+    }
+
+    func testTheWriterTakesASliceOfALargerBuffer() throws {
+        let key = DriveFileCrypto.newDEK()
+        let plain = plaintext(10_000)
+        let padded = Data(repeating: 0xEE, count: 5) + plain
+        let slice = padded.subdata(in: 0..<padded.count)[5...]
+        XCTAssertNotEqual(slice.startIndex, 0)
+        XCTAssertEqual(try DriveFileCrypto.decrypt(DriveFileCrypto.encryptNEB1(slice, dek: key, chunkSize: 4096),
+                                                   dek: key), plain)
+        var streamed = Data()
+        try DriveFileCrypto.encryptNEB1(slice, dek: key, chunkSize: 4096) { streamed.append(contentsOf: $0) }
+        XCTAssertEqual(try DriveFileCrypto.decrypt(streamed, dek: key), plain)
+    }
+
+    // MARK: - Incremental reader (ChunkedStreamDecryptor)
+
+    /// Feeds `blob` to a decryptor in pieces of `piece` bytes, returning the plaintext, or nil when
+    /// the decryptor does not take the body as chunked.
+    private func incremental(_ blob: Data, key: Bytes, chunkSize: Int?, piece: Int) throws -> Data? {
+        guard let reader = DriveFileCrypto.ChunkedStreamDecryptor(
+            head: Bytes(blob.prefix(DriveFileCrypto.neb1HeaderBytes)), totalLength: blob.count,
+            dek: key, photosChunkSize: chunkSize) else { return nil }
+        var out = Data()
+        var offset = 0
+        while offset < blob.count {
+            let end = min(blob.count, offset + piece)
+            out.append(try reader.append(blob.subdata(in: offset..<end)))
+            offset = end
+        }
+        try reader.finish()
+        XCTAssertEqual(reader.plaintextProduced, reader.plaintextLength)
+        return out
+    }
+
+    func testEveryChunkedCaseOpensIncrementallyWhateverThePieceSize() throws {
+        for c in Self.vectors.cases where c.shape != "v0" {
+            for piece in [1, 7, 17, 4096, 1 << 20, Int.max / 2] {
+                // Byte-at-a-time over a 1 MiB body is a million calls; once is enough to prove it.
+                if piece == 1, c.length > 20_000 { continue }
+                let plain = try XCTUnwrap(try incremental(data(c.ciphertext), key: dek, chunkSize: c.chunkSize,
+                                                          piece: piece), "\(c.name) is chunked")
+                XCTAssertEqual(plain.count, c.length, "\(c.name), pieces of \(piece)")
+                XCTAssertEqual(sha256(plain), c.sha256, "\(c.name), pieces of \(piece)")
+            }
+        }
+    }
+
+    func testTheIncrementalReaderKnowsTheLengthBeforeAnyChunk() throws {
+        for c in Self.vectors.cases where c.shape != "v0" {
+            let blob = data(c.ciphertext)
+            let reader = try XCTUnwrap(DriveFileCrypto.ChunkedStreamDecryptor(
+                head: Bytes(blob.prefix(DriveFileCrypto.neb1HeaderBytes)), totalLength: blob.count,
+                dek: dek, photosChunkSize: c.chunkSize), c.name)
+            XCTAssertEqual(reader.plaintextLength, c.length, c.name)
+            XCTAssertEqual(reader.shape, c.shape == "neb1" ? .neb1 : .photosChunked(chunkSize: c.chunkSize!), c.name)
+        }
+    }
+
+    func testAV0BodyIsNotTakenAsChunked() throws {
+        for c in Self.vectors.cases where c.shape == "v0" {
+            let blob = data(c.ciphertext)
+            XCTAssertNil(DriveFileCrypto.ChunkedStreamDecryptor(
+                head: Bytes(blob.prefix(DriveFileCrypto.neb1HeaderBytes)), totalLength: blob.count, dek: dek),
+                c.name)
+        }
+    }
+
+    func testEveryRejectionFailsIncrementally() throws {
+        for r in Self.vectors.rejected {
+            let key = r.dek.map { Bytes(Data(base64Encoded: $0)!) } ?? dek
+            for piece in [13, 4096] {
+                // Refusing the header (nil) or throwing on a chunk or at the end are all failures;
+                // handing back the whole plaintext and finishing cleanly is the one wrong answer.
+                XCTAssertThrowsError(try {
+                    guard try incremental(data(r.ciphertext), key: key, chunkSize: r.chunkSize,
+                                          piece: piece) != nil else { throw DriveFileCryptoError.decryptionFailed }
+                }(), "\(r.name), pieces of \(piece)")
+            }
+        }
+    }
+
+    func testABodyCutShortDoesNotFinish() throws {
+        for name in ["neb1-multi", "photos-multi"] {
+            let c = try XCTUnwrap(Self.vectors.cases.first { $0.name == name })
+            let blob = data(c.ciphertext)
+            let reader = try XCTUnwrap(DriveFileCrypto.ChunkedStreamDecryptor(
+                head: Bytes(blob.prefix(DriveFileCrypto.neb1HeaderBytes)), totalLength: blob.count,
+                dek: dek, photosChunkSize: c.chunkSize))
+            let partial = try reader.append(blob.prefix(blob.count - 5))
+            // Only whole, authenticated chunks came out, and the last one is still owed.
+            XCTAssertLessThan(partial.count, c.length, name)
+            XCTAssertFalse(reader.isComplete, name)
+            XCTAssertThrowsError(try reader.finish(), name)
+        }
+    }
+
+    func testTheIncrementalReaderRefusesBytesPastTheEnd() throws {
+        let c = try XCTUnwrap(Self.vectors.cases.first { $0.name == "neb1-single" })
+        let blob = data(c.ciphertext)
+        let reader = try XCTUnwrap(DriveFileCrypto.ChunkedStreamDecryptor(
+            head: Bytes(blob.prefix(DriveFileCrypto.neb1HeaderBytes)), totalLength: blob.count, dek: dek))
+        XCTAssertThrowsError(try reader.append(blob + Data([0])))
+    }
+
+    func testThePhotosProbeTellsAChunkedBodyFromAV0One() throws {
+        let photos = data(try XCTUnwrap(Self.vectors.cases.first { $0.name == "photos-1mib" }).ciphertext)
+        XCTAssertTrue(DriveFileCrypto.ChunkedStreamDecryptor.isPhotosChunked(
+            prefix: Bytes(photos), totalLength: photos.count, dek: dek))
+        // A v0 body of the same size: its first 1 MiB is not a message of its own.
+        let v0 = try DriveFileCrypto.encrypt(plaintext(1_048_583), dek: dek)
+        XCTAssertFalse(DriveFileCrypto.ChunkedStreamDecryptor.isPhotosChunked(
+            prefix: Bytes(v0), totalLength: v0.count, dek: dek))
+        // Too short to hold a whole first chunk: not Photos-chunked, as the file reader decides.
+        XCTAssertFalse(DriveFileCrypto.ChunkedStreamDecryptor.isPhotosChunked(
+            prefix: Bytes(photos.prefix(100)), totalLength: photos.count, dek: dek))
+    }
+
+    func testAPhotosBodysLengthFollowsFromItsSize() {
+        let lengths = DriveFileCrypto.ChunkedStreamDecryptor.photosLengths
+        XCTAssertEqual(lengths(24 + 17, 256)?.plaintext, 0)
+        XCTAssertEqual(lengths(24 + 256 + 17, 256)?.chunks, 1)
+        XCTAssertEqual(lengths(24 + 2 * (256 + 17) + 100 + 17, 256)?.plaintext, 612)
+        // A tail shorter than one chunk's overhead is not a body of this chunk size.
+        XCTAssertNil(lengths(24 + 256 + 17 + 10, 256))
+        XCTAssertNil(lengths(24 + 3, 256))
+    }
+
     // MARK: - v0 unchanged
 
     func testV0StillRoundTrips() throws {
