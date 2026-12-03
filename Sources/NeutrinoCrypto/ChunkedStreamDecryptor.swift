@@ -39,10 +39,15 @@ extension DriveFileCrypto {
         /// Whether the final chunk has been read and authenticated.
         public private(set) var isComplete = false
 
-        private let pull: SecretStream.XChaCha20Poly1305.PullStream
+        /// The secretstream, for `alg 0x01` and Photos-chunked bodies; nil for `alg 0x02`, whose
+        /// chunks each open alone through `seekableHeader`.
+        private let pull: SecretStream.XChaCha20Poly1305.PullStream?
+        private let seekableHeader: NEB1Header?
+        private let tagBytes: Int
         private let additionalData: Bytes?
         /// Plaintext bytes per chunk (the last may be shorter). A caller that feeds the body a chunk's
-        /// worth at a time — `chunkSize + 17` bytes — gets each chunk out as soon as it is complete.
+        /// worth at a time — `chunkSize + 17` bytes, or `+ 16` for NEB1 `alg 0x02` — gets each chunk
+        /// out as soon as it is complete.
         public let chunkSize: Int
         private let chunkCount: Int
         private let totalLength: Int
@@ -53,6 +58,7 @@ extension DriveFileCrypto {
         /// Received but not yet decrypted: never more than one chunk plus the last piece.
         private var pending = Data()
         private var chunkIndex = 0
+        private let dek: Bytes
 
         /// Recognises a chunked body from its first bytes.
         ///
@@ -67,11 +73,30 @@ extension DriveFileCrypto {
         public init?(head: Bytes, totalLength: Int, dek: Bytes, photosChunkSize: Int? = nil) {
             if head.starts(with: neb1Magic),
                let header = try? NEB1Header(head, totalLength: UInt64(totalLength)),
+               header.alg == .seekable {
+                self.shape = .neb1
+                self.plaintextLength = header.plaintextLength
+                self.pull = nil
+                self.seekableHeader = header
+                self.tagBytes = header.alg.tagBytes
+                self.dek = dek
+                self.additionalData = nil
+                self.chunkSize = header.chunkSize
+                self.chunkCount = header.chunkCount
+                self.headerToSkip = neb1HeaderBytes
+                self.totalLength = totalLength
+                return
+            }
+            if head.starts(with: neb1Magic),
+               let header = try? NEB1Header(head, totalLength: UInt64(totalLength)),
                let pull = Self.sodium.secretStream.xchacha20poly1305.initPull(secretKey: dek,
                                                                         header: header.streamHeader) {
                 self.shape = .neb1
                 self.plaintextLength = header.plaintextLength
                 self.pull = pull
+                self.seekableHeader = nil
+                self.tagBytes = chunkOverheadBytes
+                self.dek = dek
                 self.additionalData = header.prefix
                 self.chunkSize = header.chunkSize
                 self.chunkCount = header.chunkCount
@@ -89,6 +114,9 @@ extension DriveFileCrypto {
             self.shape = .photosChunked(chunkSize: size)
             self.plaintextLength = lengths.plaintext
             self.pull = pull
+            self.seekableHeader = nil
+            self.tagBytes = chunkOverheadBytes
+            self.dek = dek
             self.additionalData = nil
             self.chunkSize = size
             self.chunkCount = lengths.chunks
@@ -143,16 +171,27 @@ extension DriveFileCrypto {
             var out = Data()
             while chunkIndex < chunkCount {
                 let want = min(chunkSize, plaintextLength - chunkIndex * chunkSize)
-                let need = want + chunkOverheadBytes
+                let need = want + tagBytes
                 guard pending.count >= need else { break }
                 let cipher = Bytes(pending.prefix(need))
                 pending.removeFirst(need)
                 let last = chunkIndex == chunkCount - 1
-                guard let (plain, tag) = pull.pull(cipherText: cipher, ad: additionalData),
-                      plain.count == want,
-                      tag == (last ? .FINAL : .MESSAGE) else {
-                    chunkIndex = chunkCount
-                    throw DriveFileCryptoError.decryptionFailed
+                let plain: Bytes
+                if let seekableHeader {
+                    guard let opened = try? DriveFileCrypto.openSeekableChunk(
+                        cipher, header: seekableHeader, index: chunkIndex, dek: dek) else {
+                        chunkIndex = chunkCount
+                        throw DriveFileCryptoError.decryptionFailed
+                    }
+                    plain = opened
+                } else {
+                    guard let pull, let (opened, tag) = pull.pull(cipherText: cipher, ad: additionalData),
+                          opened.count == want,
+                          tag == (last ? .FINAL : .MESSAGE) else {
+                        chunkIndex = chunkCount
+                        throw DriveFileCryptoError.decryptionFailed
+                    }
+                    plain = opened
                 }
                 out.append(contentsOf: plain)
                 plaintextProduced += plain.count

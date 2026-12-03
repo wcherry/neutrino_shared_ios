@@ -52,6 +52,9 @@ let package = Package(
                 "NeutrinoCore",
                 "NeutrinoAuth",
                 .product(name: "Sodium", package: "swift-sodium"),
+                // The C API, for the one call swift-sodium does not wrap: an XChaCha20-Poly1305-IETF
+                // encryption under a nonce the caller chooses (NEB1 `alg 0x02`, DriveFileCrypto).
+                .product(name: "Clibsodium", package: "swift-sodium"),
             ]
         ),
         .target(name: "NeutrinoUI", dependencies: ["NeutrinoCore", "NeutrinoAuth", "NeutrinoCrypto"]),

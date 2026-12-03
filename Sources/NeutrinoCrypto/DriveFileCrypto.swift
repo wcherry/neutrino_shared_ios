@@ -1,5 +1,6 @@
 import Foundation
 import Sodium
+import Clibsodium
 
 // MARK: - DriveFileCryptoError
 
@@ -182,9 +183,29 @@ public enum DriveFileCrypto {
     /// Which kind of NEB1 failure: only a structural one may fall through to another shape.
     enum ChunkedFailure: Error { case header, authentication }
 
+    /// How a NEB1 blob's chunks are sealed: its header's `alg` byte (spec §3.2, §3.7).
+    public enum NEB1Alg: UInt8, Sendable {
+        /// Chunks of one secretstream: chunk k needs chunks 0..k-1 first.
+        case sequential = 0x01
+        /// Every chunk an independent XChaCha20-Poly1305-IETF message: any chunk decrypts from the
+        /// header and its own bytes, which is what lets a player seek.
+        case seekable = 0x02
+
+        /// Tag bytes per chunk: secretstream's tag byte and MAC, or the AEAD's MAC alone.
+        public var tagBytes: Int { self == .seekable ? 16 : 17 }
+    }
+
+    /// The `alg` a writer uses for a body of this MIME type (spec §4.3): seekable for video and
+    /// audio, which a player scrubs through, sequential for everything else. Readers never ask —
+    /// the header says.
+    public static func neb1Alg(forMimeType mimeType: String?) -> NEB1Alg {
+        let type = (mimeType ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        return type.hasPrefix("video/") || type.hasPrefix("audio/") ? .seekable : .sequential
+    }
+
     /// The 20-byte prefix, which is also every chunk's additional data.
-    static func neb1Prefix(chunkSize: Int, plaintextLength: UInt64) -> Bytes {
-        var prefix = neb1Magic + [0x01, 0x01, 0x00, 0x00]
+    static func neb1Prefix(chunkSize: Int, plaintextLength: UInt64, alg: NEB1Alg = .sequential) -> Bytes {
+        var prefix = neb1Magic + [0x01, alg.rawValue, 0x00, 0x00]
         prefix += withUnsafeBytes(of: UInt32(chunkSize).bigEndian, Array.init)
         prefix += withUnsafeBytes(of: plaintextLength.bigEndian, Array.init)
         return prefix
@@ -193,9 +214,10 @@ public enum DriveFileCrypto {
     /// Encrypts `plaintext` as NEB1 (§4.1), in memory. ``encryptNEB1(from:to:dek:chunkSize:)``
     /// writes the same bytes holding one chunk at a time.
     public static func encryptNEB1(_ plaintext: Data, dek: Bytes,
-                                   chunkSize: Int = neb1DefaultChunkSize) throws -> Data {
+                                   chunkSize: Int = neb1DefaultChunkSize,
+                                   alg: NEB1Alg = .sequential) throws -> Data {
         var out = Data()
-        try encryptNEB1(length: UInt64(plaintext.count), dek: dek, chunkSize: chunkSize,
+        try encryptNEB1(length: UInt64(plaintext.count), dek: dek, chunkSize: chunkSize, alg: alg,
                         read: { offset, count in
                             // From the slice's own start: `plaintext` may be cut out of a larger buffer.
                             let start = plaintext.startIndex + offset
@@ -211,9 +233,10 @@ public enum DriveFileCrypto {
     @discardableResult
     public static func encryptNEB1(_ plaintext: Data, dek: Bytes,
                                    chunkSize: Int = neb1DefaultChunkSize,
+                                   alg: NEB1Alg = .sequential,
                                    writing write: (Bytes) throws -> Void) throws -> Int {
         var written = 0
-        try encryptNEB1(length: UInt64(plaintext.count), dek: dek, chunkSize: chunkSize,
+        try encryptNEB1(length: UInt64(plaintext.count), dek: dek, chunkSize: chunkSize, alg: alg,
                         read: { offset, count in
                             // From the slice's own start: `plaintext` may be cut out of a larger buffer.
                             let start = plaintext.startIndex + offset
@@ -227,11 +250,12 @@ public enum DriveFileCrypto {
     /// plaintext and one of ciphertext at a time. Returns the ciphertext's length.
     @discardableResult
     public static func encryptNEB1(from source: URL, to destination: URL, dek: Bytes,
-                                   chunkSize: Int = neb1DefaultChunkSize) throws -> Int {
+                                   chunkSize: Int = neb1DefaultChunkSize,
+                                   alg: NEB1Alg = .sequential) throws -> Int {
         FileManager.default.createFile(atPath: destination.path, contents: nil)
         let output = try FileHandle(forWritingTo: destination)
         defer { try? output.close() }
-        return try encryptNEB1(from: source, dek: dek, chunkSize: chunkSize) { bytes in
+        return try encryptNEB1(from: source, dek: dek, chunkSize: chunkSize, alg: alg) { bytes in
             try output.write(contentsOf: bytes)
         }
     }
@@ -245,12 +269,13 @@ public enum DriveFileCrypto {
     @discardableResult
     public static func encryptNEB1(from source: URL, dek: Bytes,
                                    chunkSize: Int = neb1DefaultChunkSize,
+                                   alg: NEB1Alg = .sequential,
                                    writing write: (Bytes) throws -> Void) throws -> Int {
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let length = try input.seekToEnd()
         var written = 0
-        try encryptNEB1(length: length, dek: dek, chunkSize: chunkSize,
+        try encryptNEB1(length: length, dek: dek, chunkSize: chunkSize, alg: alg,
                         read: { offset, count in
                             try input.seek(toOffset: UInt64(offset))
                             let chunk = try input.read(upToCount: count) ?? Data()
@@ -264,17 +289,33 @@ public enum DriveFileCrypto {
         return written
     }
 
-    private static func encryptNEB1(length: UInt64, dek: Bytes, chunkSize: Int,
+    private static func encryptNEB1(length: UInt64, dek: Bytes, chunkSize: Int, alg: NEB1Alg,
                                      read: (Int, Int) throws -> Data,
                                      write: (Bytes) throws -> Void) throws {
-        guard (neb1MinChunkSize...neb1MaxChunkSize).contains(chunkSize),
-              let stream = sodium.secretStream.xchacha20poly1305.initPush(secretKey: dek) else {
+        guard (neb1MinChunkSize...neb1MaxChunkSize).contains(chunkSize) else {
             throw DriveFileCryptoError.encryptionFailed
         }
         let total = Int(length)
-        let prefix = neb1Prefix(chunkSize: chunkSize, plaintextLength: length)
-        try write(prefix + stream.header())
+        let prefix = neb1Prefix(chunkSize: chunkSize, plaintextLength: length, alg: alg)
         let count = max(1, (total + chunkSize - 1) / chunkSize)
+
+        if alg == .seekable {
+            let nonceBase = sodium.randomBytes.buf(length: 24) ?? []
+            guard nonceBase.count == 24, dek.count == 32 else { throw DriveFileCryptoError.encryptionFailed }
+            try write(prefix + nonceBase)
+            for index in 0..<count {
+                let offset = index * chunkSize
+                let plain = Bytes(try read(offset, min(chunkSize, total - offset)))
+                try write(try sealSeekableChunk(plain, prefix: prefix, nonceBase: nonceBase,
+                                                index: index, isFinal: index == count - 1, dek: dek))
+            }
+            return
+        }
+
+        guard let stream = sodium.secretStream.xchacha20poly1305.initPush(secretKey: dek) else {
+            throw DriveFileCryptoError.encryptionFailed
+        }
+        try write(prefix + stream.header())
         for index in 0..<count {
             let offset = index * chunkSize
             let plain = try read(offset, min(chunkSize, total - offset))
@@ -290,7 +331,9 @@ public enum DriveFileCrypto {
     /// The parsed, length-checked header of a NEB1 blob (§4.2 steps 1–8). Throws
     /// ``ChunkedFailure/header`` for anything structural, before a byte is decrypted.
     struct NEB1Header {
+        let alg: NEB1Alg
         let prefix: Bytes
+        /// Bytes 20–44: the secretstream header (`alg 0x01`) or `nonceBase` (`alg 0x02`).
         let streamHeader: Bytes
         let chunkSize: Int
         let plaintextLength: Int
@@ -299,9 +342,11 @@ public enum DriveFileCrypto {
         init(_ header: Bytes, totalLength: UInt64) throws {
             guard header.count >= DriveFileCrypto.neb1HeaderBytes,
                   Array(header[0..<4]) == DriveFileCrypto.neb1Magic else { throw ChunkedFailure.header }
-            guard header[4] == 0x01, header[5] == 0x01, header[6] == 0, header[7] == 0 else {
+            guard header[4] == 0x01, let alg = NEB1Alg(rawValue: header[5]),
+                  header[6] == 0, header[7] == 0 else {
                 throw ChunkedFailure.header
             }
+            self.alg = alg
             let size = header[8..<12].reduce(0) { $0 << 8 | Int($1) }
             let length = header[12..<20].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
             guard (DriveFileCrypto.neb1MinChunkSize...DriveFileCrypto.neb1MaxChunkSize).contains(size),
@@ -311,7 +356,7 @@ public enum DriveFileCrypto {
             prefix = Array(header[0..<20])
             streamHeader = Array(header[20..<44])
             let expected = UInt64(DriveFileCrypto.neb1HeaderBytes + plaintextLength
-                                  + DriveFileCrypto.chunkOverheadBytes * chunkCount)
+                                  + alg.tagBytes * chunkCount)
             guard totalLength == expected else { throw ChunkedFailure.header }
         }
     }
@@ -333,6 +378,16 @@ public enum DriveFileCrypto {
     private static func decryptNEB1Chunks(_ header: NEB1Header, dek: Bytes,
                                           read: (Int, Int) throws -> Bytes,
                                           write: (Bytes) throws -> Void) throws {
+        if header.alg == .seekable {
+            var offset = neb1HeaderBytes
+            for index in 0..<header.chunkCount {
+                let want = min(header.chunkSize, header.plaintextLength - index * header.chunkSize)
+                let cipher = try read(offset, want + header.alg.tagBytes)
+                try write(try openSeekableChunk(cipher, header: header, index: index, dek: dek))
+                offset += want + header.alg.tagBytes
+            }
+            return
+        }
         guard let pull = sodium.secretStream.xchacha20poly1305.initPull(secretKey: dek,
                                                                          header: header.streamHeader) else {
             throw ChunkedFailure.authentication
@@ -348,6 +403,99 @@ public enum DriveFileCrypto {
             }
             try write(plain)
             offset += want + chunkOverheadBytes
+        }
+    }
+
+    // MARK: - NEB1 alg 0x02 (seekable)
+
+    /// Chunk `index`'s nonce: `nonceBase` with be64(index) XORed into its last 8 bytes (§3.7).
+    static func seekableNonce(_ nonceBase: Bytes, index: Int) -> Bytes {
+        var nonce = nonceBase
+        var counter = UInt64(index)
+        for position in stride(from: 23, through: 16, by: -1) {
+            nonce[position] ^= UInt8(truncatingIfNeeded: counter)
+            counter >>= 8
+        }
+        return nonce
+    }
+
+    /// Chunk AD: the 20-byte prefix, then 0x01 on the last chunk and 0x00 on every other.
+    static func seekableAD(_ prefix: Bytes, isFinal: Bool) -> Bytes {
+        prefix + [isFinal ? 0x01 : 0x00]
+    }
+
+    private static func sealSeekableChunk(_ plain: Bytes, prefix: Bytes, nonceBase: Bytes, index: Int,
+                                          isFinal: Bool, dek: Bytes) throws -> Bytes {
+        // swift-sodium's AEAD wrapper always draws its own nonce, so this one call goes to the C API.
+        let nonce = seekableNonce(nonceBase, index: index)
+        let ad = seekableAD(prefix, isFinal: isFinal)
+        var cipher = Bytes(repeating: 0, count: plain.count + 16)
+        var cipherLength: UInt64 = 0
+        let status = crypto_aead_xchacha20poly1305_ietf_encrypt(
+            &cipher, &cipherLength, plain, UInt64(plain.count), ad, UInt64(ad.count), nil, nonce, dek)
+        guard status == 0, Int(cipherLength) == cipher.count else { throw DriveFileCryptoError.encryptionFailed }
+        return cipher
+    }
+
+    static func openSeekableChunk(_ cipher: Bytes, header: NEB1Header, index: Int, dek: Bytes) throws -> Bytes {
+        let want = min(header.chunkSize, header.plaintextLength - index * header.chunkSize)
+        guard header.alg == .seekable, cipher.count == want + 16,
+              let plain = sodium.aead.xchacha20poly1305ietf.decrypt(
+                authenticatedCipherText: cipher, secretKey: dek,
+                nonce: seekableNonce(header.streamHeader, index: index),
+                additionalData: seekableAD(header.prefix, isFinal: index == header.chunkCount - 1)),
+              plain.count == want else {
+            throw ChunkedFailure.authentication
+        }
+        return plain
+    }
+
+    /// Random access into an `alg 0x02` body (spec §3.7): any chunk decrypts from the 44-byte
+    /// header and that chunk's own bytes, so a player can fetch just the chunks under the playhead
+    /// by HTTP Range. Every byte it returns is authenticated, and so is the header — its prefix is
+    /// in every chunk's additional data.
+    public struct SeekableChunkDecryptor: Sendable {
+        private let header: NEB1Header
+        private let dek: Bytes
+
+        public var chunkSize: Int { header.chunkSize }
+        public var plaintextLength: Int { header.plaintextLength }
+        public var chunkCount: Int { header.chunkCount }
+
+        /// Nil unless `head` is the header of an `alg 0x02` body whose arithmetic agrees with
+        /// `totalLength` — the whole body's size as the server reports it. That agreement is what
+        /// makes the chunk count, and so which chunk is the final one, the server's claim about
+        /// this very blob.
+        public init?(head: Bytes, totalLength: Int, dek: Bytes) {
+            guard head.count >= DriveFileCrypto.neb1HeaderBytes,
+                  let header = try? NEB1Header(Array(head.prefix(DriveFileCrypto.neb1HeaderBytes)),
+                                               totalLength: UInt64(totalLength)),
+                  header.alg == .seekable else { return nil }
+            self.header = header
+            self.dek = dek
+        }
+
+        /// The ciphertext byte range chunk `index` occupies: `44 + index·(chunkSize + 16)`.
+        public func byteRange(ofChunk index: Int) -> Range<Int> {
+            let want = min(header.chunkSize, header.plaintextLength - index * header.chunkSize)
+            let start = DriveFileCrypto.neb1HeaderBytes + index * (header.chunkSize + 16)
+            return start..<start + want + 16
+        }
+
+        /// The chunk holding plaintext byte `offset`.
+        public func chunkIndex(containing offset: Int) -> Int {
+            min(chunkCount - 1, max(0, offset / chunkSize))
+        }
+
+        /// Decrypts chunk `index` from exactly the bytes at ``byteRange(ofChunk:)``. Throws
+        /// ``DriveFileCryptoError/decryptionFailed`` for anything that does not authenticate there.
+        public func decrypt(chunk: Bytes, index: Int) throws -> Bytes {
+            guard (0..<chunkCount).contains(index) else { throw DriveFileCryptoError.decryptionFailed }
+            do {
+                return try DriveFileCrypto.openSeekableChunk(chunk, header: header, index: index, dek: dek)
+            } catch {
+                throw DriveFileCryptoError.decryptionFailed
+            }
         }
     }
 

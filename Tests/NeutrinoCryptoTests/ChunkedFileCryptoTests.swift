@@ -56,7 +56,7 @@ final class ChunkedFileCryptoTests: XCTestCase {
     // MARK: - Vectors
 
     func testEveryCaseOpens() throws {
-        XCTAssertEqual(Self.vectors.cases.count, 11)
+        XCTAssertEqual(Self.vectors.cases.count, 16)
         for c in Self.vectors.cases {
             let plain = try DriveFileCrypto.decrypt(data(c.ciphertext), dek: dek, chunkSize: c.chunkSize)
             XCTAssertEqual(plain.count, c.length, c.name)
@@ -94,7 +94,7 @@ final class ChunkedFileCryptoTests: XCTestCase {
     }
 
     func testEveryRejectionFailsInMemoryAndStreaming() throws {
-        XCTAssertEqual(Self.vectors.rejected.count, 13)
+        XCTAssertEqual(Self.vectors.rejected.count, 23)
         for r in Self.vectors.rejected {
             let key = r.dek.map { Bytes(Data(base64Encoded: $0)!) } ?? dek
             XCTAssertThrowsError(try DriveFileCrypto.decrypt(data(r.ciphertext), dek: key, chunkSize: r.chunkSize),
@@ -122,6 +122,72 @@ final class ChunkedFileCryptoTests: XCTestCase {
                 XCTAssertEqual(try DriveFileCrypto.decrypt(blob, dek: key), plain, "\(size) at \(chunk)")
             }
         }
+    }
+
+    // MARK: - NEB1 alg 0x02 (seekable)
+
+    func testSeekableRoundTripsAtTheBoundarySizes() throws {
+        for chunk in [DriveFileCrypto.neb1MinChunkSize, 65_536] {
+            for size in [0, 1, chunk - 1, chunk, chunk + 1, 2 * chunk, 2 * chunk + 1] {
+                let key = DriveFileCrypto.newDEK()
+                let plain = plaintext(size)
+                let blob = try DriveFileCrypto.encryptNEB1(plain, dek: key, chunkSize: chunk, alg: .seekable)
+                XCTAssertEqual(blob[blob.startIndex + 5], 0x02)
+                XCTAssertEqual(blob.count, 44 + size + 16 * max(1, (size + chunk - 1) / chunk))
+                XCTAssertEqual(try DriveFileCrypto.decrypt(blob, dek: key), plain, "\(size) at \(chunk)")
+            }
+        }
+    }
+
+    func testTheSeekableFileWriterMatchesTheInMemoryOne() throws {
+        let key = DriveFileCrypto.newDEK()
+        let plain = plaintext(3 * 4096 + 5)
+        let source = temp("in"), sealed = temp("sealed"), opened = temp("opened")
+        try plain.write(to: source)
+        let written = try DriveFileCrypto.encryptNEB1(from: source, to: sealed, dek: key, chunkSize: 4096, alg: .seekable)
+        XCTAssertEqual(written, 44 + plain.count + 16 * 4)
+        try DriveFileCrypto.decrypt(from: sealed, to: opened, dek: key)
+        XCTAssertEqual(try Data(contentsOf: opened), plain)
+    }
+
+    func testAnySeekableChunkOpensAlone() throws {
+        let c = try XCTUnwrap(Self.vectors.cases.first { $0.name == "neb1-seek-multi" })
+        let blob = Bytes(data(c.ciphertext))
+        let seeker = try XCTUnwrap(DriveFileCrypto.SeekableChunkDecryptor(
+            head: Array(blob.prefix(44)), totalLength: blob.count, dek: dek))
+        XCTAssertEqual(seeker.chunkCount, 3)
+        XCTAssertEqual(seeker.plaintextLength, 10_000)
+        XCTAssertEqual(seeker.chunkIndex(containing: 8191), 1)
+        XCTAssertEqual(seeker.chunkIndex(containing: 8192), 2)
+        let plain = Bytes(plaintext(10_000))
+        for index in [2, 0, 1] {
+            let range = seeker.byteRange(ofChunk: index)
+            XCTAssertEqual(range.lowerBound, 44 + index * (4096 + 16))
+            let chunk = try seeker.decrypt(chunk: Array(blob[range]), index: index)
+            XCTAssertEqual(chunk, Array(plain[index * 4096..<min(10_000, (index + 1) * 4096)]))
+        }
+        // A chunk presented at another position does not open.
+        XCTAssertThrowsError(try seeker.decrypt(chunk: Array(blob[seeker.byteRange(ofChunk: 0)]), index: 1))
+    }
+
+    func testTheSeekerRefusesWhatItCannotSeek() throws {
+        let seq = try XCTUnwrap(Self.vectors.cases.first { $0.name == "neb1-multi" })
+        let seqBlob = Bytes(data(seq.ciphertext))
+        XCTAssertNil(DriveFileCrypto.SeekableChunkDecryptor(head: Array(seqBlob.prefix(44)),
+                                                             totalLength: seqBlob.count, dek: dek))
+        let seek = try XCTUnwrap(Self.vectors.cases.first { $0.name == "neb1-seek-multi" })
+        let seekBlob = Bytes(data(seek.ciphertext))
+        XCTAssertNil(DriveFileCrypto.SeekableChunkDecryptor(head: Array(seekBlob.prefix(44)),
+                                                             totalLength: seekBlob.count - 16, dek: dek),
+                     "a size the header does not describe")
+    }
+
+    func testTheWriterPicksSeekableForMediaOnly() {
+        XCTAssertEqual(DriveFileCrypto.neb1Alg(forMimeType: "video/mp4"), .seekable)
+        XCTAssertEqual(DriveFileCrypto.neb1Alg(forMimeType: "Video/QuickTime"), .seekable)
+        XCTAssertEqual(DriveFileCrypto.neb1Alg(forMimeType: "audio/mpeg"), .seekable)
+        XCTAssertEqual(DriveFileCrypto.neb1Alg(forMimeType: "image/heic"), .sequential)
+        XCTAssertEqual(DriveFileCrypto.neb1Alg(forMimeType: nil), .sequential)
     }
 
     func testTheStreamingWriterProducesWhatTheWebReads() throws {
@@ -272,7 +338,7 @@ final class ChunkedFileCryptoTests: XCTestCase {
                 head: Bytes(blob.prefix(DriveFileCrypto.neb1HeaderBytes)), totalLength: blob.count,
                 dek: dek, photosChunkSize: c.chunkSize), c.name)
             XCTAssertEqual(reader.plaintextLength, c.length, c.name)
-            XCTAssertEqual(reader.shape, c.shape == "neb1" ? .neb1 : .photosChunked(chunkSize: c.chunkSize!), c.name)
+            XCTAssertEqual(reader.shape, c.shape.hasPrefix("neb1") ? .neb1 : .photosChunked(chunkSize: c.chunkSize!), c.name)
         }
     }
 
