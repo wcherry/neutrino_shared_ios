@@ -38,6 +38,27 @@ final class AuthServiceTests: XCTestCase {
         KeychainService.delete(forKey: config.tokenExpiryKey)
     }
 
+    // MARK: - Authorising another device
+
+    func testAuthorizingATVUsesItsClientAndChallengeAndLeavesThisSessionAlone() async throws {
+        routeSuccessfulLogin()
+        let config = NeutrinoApp.current
+        KeychainService.save("phone-token", forKey: config.accessTokenKey)
+        KeychainService.save(ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600)),
+                             forKey: config.tokenExpiryKey)
+
+        let code = try await makeSUT().authorizeDevice(clientID: "neutrino-photos-tv", challenge: "tv-challenge")
+
+        XCTAssertEqual(code, "auth-code")
+        XCTAssertEqual(MockURLProtocol.requests.count, 1, "the code is the TV's to redeem")
+        let request = try XCTUnwrap(MockURLProtocol.requests.first)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer phone-token")
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(query.first { $0.name == "client_id" }?.value, "neutrino-photos-tv")
+        XCTAssertEqual(query.first { $0.name == "code_challenge" }?.value, "tv-challenge")
+        XCTAssertEqual(KeychainService.load(forKey: config.accessTokenKey), "phone-token")
+    }
+
     private func makeSUT() -> AuthService {
         AuthService(configuration: MockURLProtocol.configuration())
     }

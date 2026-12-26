@@ -1,0 +1,30 @@
+{
+  "vectors" : [
+    {
+      "activeVersion" : 1,
+      "code" : "code\/+=é",
+      "offer" : "{\"pk\":\"F6FHgaZ3NUdumPfE4-VTYw1RhEZ7PM1UHri6W0ajP2g\",\"n\":\"AQEBAQEBAQEBAQEBAQEBAQ\",\"v\":1,\"name\":\"Den TV\",\"t\":\"neutrino-tv-offer\",\"cc\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"cid\":\"neutrino-photos-tv\",\"addr\":[\"192.168.1.40:49213\"]}",
+      "response" : "{\"ct\":\"iwm8hgJQ8NuK2ipij9-iT8PuwtMHekQMxvBjTZ5fRTdcuU1bmTSMOmh5hSmzo5IHYFm7h_GDT4m_KD1NuTV9qnahiKQDjjgN0MEqE_meZu3YX3z-hSX9qPc1Gf8K9hfJsd4LkHFT39_0s8qCzqkXEG5BKeXWdAHe9Uk_78CzaS_8k2hGzlqttJcoPos--80e9wZYv6F5BKxPgI_cq6gF--5mqlPkAbqe2XOHZIaSAERxkGJb3R3oLADU67yeCGmxO2CsWcT1o9HeY2Ge5siUfAXK4uHRBI9IeSijoFyBiBS19FbKP1prUEf9_5s32NQ47PHydxV5K0v-55phTG-2_28mJxdiMqoI3NnajrM37p0sRoNh6jehbQYFiDHCdzO1Eef8llw\",\"t\":\"neutrino-tv-response\",\"v\":1}",
+      "secretKey" : "TP7Z5sNItNDl2DXZ2kQnrxVukH9vUukfCZO4Y_FHVrc",
+      "secretKeys" : [
+        "y46UFL17BPf_KONErOZN4I7csjflE0vHfLPvmpVSlF8"
+      ],
+      "server" : "https:\/\/www.getneutrino.app",
+      "userId" : "user-1"
+    },
+    {
+      "activeVersion" : 3,
+      "code" : "code\/+=é",
+      "offer" : "{\"cc\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"n\":\"AQEBAQEBAQEBAQEBAQEBAQ\",\"pk\":\"K1CRVTusqwJ4rlaiMlB31mfNJHh39F_32nhf4UpRbn0\",\"cid\":\"neutrino-photos-tv\",\"t\":\"neutrino-tv-offer\",\"v\":1,\"addr\":[\"192.168.1.40:49213\"],\"name\":\"Den TV\"}",
+      "response" : "{\"t\":\"neutrino-tv-response\",\"v\":1,\"ct\":\"gRbsME1-8d9Pu0nt0CZpNHHl19FN2WgD9yVSdUxQ6gYnwSnHAg2sucSHhDIMCnjZW-TQf3_C7vnfJFIbqTW911xEkksRKLTeGmtY5ZKXZFWNN_A3YLIeqZkPGR-6BE9MWZnR8mqudWX1985BNnlZEC0lDcW6ASMpvSgUEdClTVg2Xc1bvWC5KdJdHBgUU7mrgdp3oAkZuFyNKn64ouO05pFpY_Okb8NKOQmpu85gX53ngsEkVWEyJRyizv4hhwE4xlWKbu3cva5vZso3-I9_FGw43EucW8_KdY-1kl8Qz7uUR7YMOmE2HXIJUM8ZNcLyQ5kIvUQkwlYjJ6ecruenRmW7ehr1X7kZpFhfGNLGJ0z-GQLVkMiCKrF3fW5qkE_2up1835mHhxoLaz7af3ripOtwHCy4Sfqh-bK94kCTr8pVMtIwY0qQCLzKCF0_ndDXt8WZ-FER9402BN97vFtS0MKuxycgGs3sBdqLBSLoWijyF7tu_kpZFrOurzZ7XCI0vTppgaBkdXU8YR5tGvQP7nTuilViPeKN3qJ2Rlk4h_pEUjv7omGxJNDd-0Ht5Hyv_WOp0UxJfO85pj_gvdDz6Z1uSOXDsifcdfxoFu7xq_PUFbaL8oZk6rWLvuoCrXb50RuHj9fIGcm_H0eD2fD_zza-gSKmrN9wOXrIVSmkO1kpvTlVeuCbKm-_5_KAPaT6oiC85qiUw6JCRNFue0XEXDgpeBu-E3WlK63FUjfjqnrpD3o\"}",
+      "secretKey" : "cC5k-KlDF-c769KBil7LVKbjM-veywdtkBhQLAI4Eao",
+      "secretKeys" : [
+        "i9aKkJeB7B8oYdRgxvrwQCI8UE6mXLesCqdayewz8wA",
+        "Yb7xMptjyVTne7EYBqwefPS8Cv6RnVV4IjtDoLL32Yw",
+        "LoMhR24MZI5Wghmr-ebtbkpYNSfU0R0_lcBq6F9Puw8"
+      ],
+      "server" : "https:\/\/www.getneutrino.app",
+      "userId" : "user-1"
+    }
+  ]
+}
