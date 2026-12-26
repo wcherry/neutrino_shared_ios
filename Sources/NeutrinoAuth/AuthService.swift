@@ -465,13 +465,25 @@ public final class AuthService: ObservableObject {
 
     // MARK: - Step 2: Authorize (redirect suppressed)
 
+    /// Asks the server, as the signed-in user, for an authorization code *another* device can redeem:
+    /// `clientID` is that device's client and `challenge` its PKCE challenge, so the code is worthless
+    /// to anything that does not hold the verifier. Used to sign a TV in (`TVPairing`).
+    public func authorizeDevice(clientID: String, challenge: String) async throws -> String {
+        await refreshTokenIfNeeded()
+        guard let token = accessToken() else { throw AuthError.invalidCredentials }
+        let state = UUID().uuidString
+        return try await step2Authorize(sessionToken: token, challenge: challenge,
+                                        state: state, expectedState: state, clientID: clientID)
+    }
+
     private func step2Authorize(sessionToken: String, challenge: String,
-                                state: String, expectedState: String) async throws -> String {
+                                state: String, expectedState: String,
+                                clientID: String? = nil) async throws -> String {
         guard var components = URLComponents(string: authorizeURL) else {
             throw AuthError.configuration
         }
         components.queryItems = [
-            URLQueryItem(name: "client_id",             value: config.oauthClientID),
+            URLQueryItem(name: "client_id",             value: clientID ?? config.oauthClientID),
             URLQueryItem(name: "response_type",         value: "code"),
             URLQueryItem(name: "redirect_uri",          value: config.oauthRedirectURI),
             URLQueryItem(name: "code_challenge",        value: challenge),
