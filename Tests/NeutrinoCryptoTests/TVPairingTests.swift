@@ -53,6 +53,12 @@ final class TVPairingTests: XCTestCase {
         assertRefused(offerJSON(addr: ["10.0.0.1:80", "8.8.8.8:80"]), .notLocal)
     }
 
+    func testAcceptsBothTVApps() throws {
+        for cid in ["neutrino-photos-tv", "neutrino-photos-lg"] {
+            XCTAssertEqual(try TVPairing.parseOffer(offerJSON(cid: cid)).cid, cid)
+        }
+    }
+
     func testRefusesUnknownClientsAndOtherCodes() {
         assertRefused(offerJSON(cid: "neutrino-desktop"), .unknownApp)
         assertRefused(offerJSON(type: PairingOffer.type), .notATVCode)

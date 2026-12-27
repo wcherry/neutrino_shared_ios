@@ -5,7 +5,8 @@ import NeutrinoCore
 // MARK: - TVPairing
 //
 // Setting up a TV from a phone, in one scan (`neutrino/agent_docs/photos-tv.md`). This is the
-// phone's half; the TV's is `TvPairing.kt` in neutrino_shared_android.
+// phone's half; the TV's is `TvPairing.kt` in neutrino_shared_android, and `tvPairing.ts` in
+// neutrino's e2e-crypto package for LG TVs.
 //
 // `Pairing` needs both devices to scan and a TV has no camera, so only the first code is shown and
 // the reply goes back over the local network:
@@ -74,7 +75,7 @@ public enum TVPairingError: LocalizedError, Equatable {
 public enum TVPairing {
 
     /// The clients a phone will hand its key to. Each must exist in the server's `oauth_clients`.
-    public static let clientIDs: Set<String> = ["neutrino-photos-tv"]
+    public static let clientIDs: Set<String> = ["neutrino-photos-tv", "neutrino-photos-lg"]
 
     static let responseType = "neutrino-tv-response"
 
