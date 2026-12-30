@@ -176,6 +176,21 @@ final class AuthServiceTests: XCTestCase {
 
     // MARK: - Two-factor
 
+    func testTooManyAttemptsShowsHowLongToWait() async {
+        MockURLProtocol.handler = { request in
+            (Self.response(request, 429), Data(#"""
+                {"error":{"code":"TOO_MANY_ATTEMPTS","message":"Too many attempts. Try again in 30 seconds."}}
+            """#.utf8))
+        }
+        let sut = makeSUT()
+
+        await sut.login(email: "a@b.com", password: "wrong")
+
+        XCTAssertFalse(sut.isAuthenticated)
+        XCTAssertEqual(sut.loginError, "Too many attempts. Try again in 30 seconds.")
+        XCTAssertEqual(MockURLProtocol.requestCount, 1)
+    }
+
     /// The bug this consolidation fixes for four apps: a 2FA account answers step 1 with no tokens
     /// and `requiresTwoFactor: true`. Decoding `accessToken` as required — which Docs, Sheets,
     /// Notes and Photos all did — turned that into an opaque decoding error with no way forward.

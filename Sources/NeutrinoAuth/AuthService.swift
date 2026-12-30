@@ -18,6 +18,8 @@ public enum AuthError: LocalizedError, Equatable {
     case emailAlreadyRegistered
     /// A rule the server enforces that the form did not — its message names which one.
     case registrationRejected(String)
+    /// Several wrong passwords or codes in a row. The server's message says how long to wait.
+    case tooManyAttempts(String)
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +34,7 @@ public enum AuthError: LocalizedError, Equatable {
         case .configuration:                 return "Authentication is misconfigured."
         case .emailAlreadyRegistered:        return "That email already has an account. Sign in instead."
         case .registrationRejected(let msg): return msg
+        case .tooManyAttempts(let msg):      return msg
         }
     }
 }
@@ -458,6 +461,10 @@ public final class AuthService: ObservableObject {
             // A rejected TOTP code arrives as a 401 like any other bad credential. Once the code
             // field is up, the credentials are known good, so this is the code.
             throw requiresTwoFactorCode ? AuthError.twoFactorRequired : AuthError.invalidCredentials
+        case 429:
+            throw AuthError.tooManyAttempts(
+                Self.serverMessage(from: data) ?? "Too many attempts. Wait a few minutes and try again."
+            )
         default:
             throw AuthError.serverError(statusCode: http.statusCode)
         }
