@@ -161,7 +161,7 @@ public extension NeutrinoAppConfig {
     /// yet — no other Neutrino Mac app exists to share it with — so the keyring is a private item
     /// the app and the sync agent reach through the Drive group.
     ///
-    /// The sign-in screen is the app's own and offers neither registration nor a 2FA code field.
+    /// The sign-in screen is the app's own and doesn't offer registration.
     static let macDrive = NeutrinoAppConfig(
         slug: "drive-macos",
         displayName: "Neutrino Drive",
@@ -173,7 +173,7 @@ public extension NeutrinoAppConfig {
         keychainAccessGroup: "com.neutrino.drive",
         sharedKeychainAccessGroup: nil,
         supportsRegistration: false,
-        supportsTwoFactor: false
+        supportsTwoFactor: true
     )
 
     /// Neutrino Atlas for macOS (`neutrino_atlas_mac_desktop`): the knowledge base, built on
