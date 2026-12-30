@@ -39,6 +39,8 @@ public struct LoginView: View {
     @State private var totpCode = ""
     @State private var showServerField = false
     @State private var showRegister = false
+    /// What waits for the user to accept an unencrypted server.
+    @State private var pendingConsent: (() -> Void)?
 
     @FocusState private var focusedField: Field?
 
@@ -51,6 +53,7 @@ public struct LoginView: View {
     }
 
     private var config: NeutrinoAppConfig { NeutrinoApp.current }
+    private var connection: ServerConnection { ServerConnection(serverHost) }
 
     // MARK: - Body
 
@@ -100,6 +103,7 @@ public struct LoginView: View {
         .animation(.easeInOut(duration: 0.2), value: authService.isLoggingIn)
         .animation(.easeInOut(duration: 0.2), value: authService.loginError != nil)
         .animation(.easeInOut(duration: 0.2), value: authService.requiresTwoFactorCode)
+        .unencryptedServerWarning(connection, pending: $pendingConsent)
         .sheet(isPresented: $showRegister) {
             RegisterView(brand: brand)
                 .environmentObject(authService)
@@ -161,6 +165,12 @@ public struct LoginView: View {
                         }
                         .brandFieldStyle()
 
+                    if connection.safety != .secure {
+                        Label("This connection isn\u{2019}t encrypted.", systemImage: "lock.open.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+
                     // Naming the device here is honest about what signing in registers, and matches
                     // what the account's device list will show.
                     Text("This device will register as \u{201C}\(DeviceIdentity.deviceName)\u{201D}.")
@@ -199,7 +209,7 @@ public struct LoginView: View {
                         action: submit)
 
             if config.supportsRegistration {
-                Button("Create Account") { showRegister = true }
+                Button("Create Account") { withConsent { showRegister = true } }
                     .font(.system(size: 16, weight: .medium))
                     .tint(brand.accent)
                     .disabled(authService.isLoggingIn)
@@ -245,6 +255,14 @@ public struct LoginView: View {
     private func submit() {
         guard canSubmit else { return }
         focusedField = nil
+        withConsent(signIn)
+    }
+
+    private func withConsent(_ action: @escaping () -> Void) {
+        if connection.needsConsent { pendingConsent = action } else { action() }
+    }
+
+    private func signIn() {
         Task {
             await authService.login(email: email.trimmingCharacters(in: .whitespaces),
                                     password: password,

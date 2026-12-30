@@ -42,13 +42,14 @@ public enum NeutrinoStorage {
     /// Writes the host to both suites, so a host set before the App Group shipped and one set
     /// after it agree.
     ///
-    /// Trimmed on the way in: a trailing space pasted into the field turns every request URL into
-    /// one that will not resolve, and the failure reads as "the server is down".
+    /// Tidied on the way in: a trailing space pasted into the field turns every request URL into
+    /// one that will not resolve, and the failure reads as "the server is down". A bare host gets
+    /// `https://`.
     public static func setServerHost(_ host: String) {
-        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = ServerConnection.normalized(host)
         let key = NeutrinoApp.current.serverHostKey
-        defaults.set(trimmed, forKey: key)
-        UserDefaults.standard.set(trimmed, forKey: key)
+        defaults.set(address, forKey: key)
+        UserDefaults.standard.set(address, forKey: key)
     }
 
     // MARK: - Session
