@@ -3,6 +3,11 @@ import XCTest
 
 final class ServerConnectionTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        NeutrinoApp.configure(.docs)
+    }
+
     private func safety(_ address: String) -> ServerConnection.Safety { ServerConnection(address).safety }
 
     func testHTTPSAndThisDeviceAreSecure() {
