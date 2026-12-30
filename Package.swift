@@ -44,7 +44,8 @@ let package = Package(
         .package(url: "https://github.com/jedisct1/swift-sodium", from: "0.9.1"),
     ],
     targets: [
-        .target(name: "NeutrinoCore"),
+        // The privacy manifest covers the whole package: every app that links any of it links this.
+        .target(name: "NeutrinoCore", resources: [.copy("PrivacyInfo.xcprivacy")]),
         .target(name: "NeutrinoAuth", dependencies: ["NeutrinoCore"]),
         .target(
             name: "NeutrinoCrypto",
