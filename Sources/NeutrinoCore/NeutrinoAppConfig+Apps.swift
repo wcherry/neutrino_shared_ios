@@ -29,6 +29,15 @@ public extension NeutrinoAppConfig {
     /// supported way to decline that trade; it then keeps a private keyring and imports its own.
     static let sharedIdentityGroup = "com.neutrino.shared"
 
+    /// Development builds talk to a server on the same Mac.
+    private static var driveDefaultHost: String {
+        #if DEBUG
+        return "http://localhost:8080"
+        #else
+        return "https://www.getneutrino.app"
+        #endif
+    }
+
     /// Neutrino Drive. The only app with an extension, hence the only App Group.
     static let drive = NeutrinoAppConfig(
         slug: "drive",
@@ -36,7 +45,7 @@ public extension NeutrinoAppConfig {
         contentNoun: "files",
         keychainPrefix: "nd",
         oauthClientID: "neutrino-ios",
-        defaultHost: "http://localhost:8080",
+        defaultHost: Self.driveDefaultHost,
         appGroupIdentifier: "group.com.neutrino.drive",
         keychainAccessGroup: "com.neutrino.drive.shared",
         sharedKeychainAccessGroup: Self.sharedIdentityGroup,

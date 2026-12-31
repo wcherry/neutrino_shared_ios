@@ -149,6 +149,8 @@ extension View {
                                keepsChangesOffline: keepsChangesOffline,
                                onRetry: onRetry)
         }
+        // Every app mounts this at the root of its signed-in screens.
+        .unencryptedServerNotice()
     }
 }
 

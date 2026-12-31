@@ -198,6 +198,7 @@ public struct NeutrinoAppConfig: Sendable {
         public static let refreshToken = "refresh_token"
         public static let tokenExpiry  = "token_expiry"
         public static let serverHost   = "server_host"
+        public static let unencryptedServer = "unencrypted_server_accepted"
         public static let deviceName   = "device_name"
 
         public static let publicKey    = "encryption.public_key"
@@ -218,6 +219,8 @@ public struct NeutrinoAppConfig: Sendable {
     public var refreshTokenKey: String { key(Key.refreshToken) }
     public var tokenExpiryKey:  String { key(Key.tokenExpiry) }
     public var serverHostKey:   String { key(Key.serverHost) }
+    /// The `http://` address the user has accepted the warning for. See ``ServerConnection``.
+    public var unencryptedServerKey: String { key(Key.unencryptedServer) }
     public var deviceNameKey:   String { key(Key.deviceName) }
     public var publicKeyKey:    String { key(Key.publicKey) }
     public var privateKeyKey:   String { key(Key.privateKey) }
