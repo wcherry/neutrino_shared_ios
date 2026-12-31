@@ -37,9 +37,15 @@ public final class AccessibilityAudit {
         app.terminate()
         app.launchArguments = arguments + ["-UIPreferredContentSizeCategoryName", size.rawValue]
         app.launch()
-        // Now and then, mostly on a simulator that has just installed the app, the system can't audit
-        // what it has just opened. Waiting doesn't help; opening it again does.
-        for _ in 1..<5 where !isReady { app.terminate(); app.launch() }
+        // Now and then, mostly on a simulator that has just installed the app, the system doesn't take it
+        // for the app in front, and won't audit it ("Invalid target app"). Opening it again five times didn't
+        // help. Leaving it for the home screen may: the fault hasn't come back since to show it.
+        for _ in 1..<8 where !isReady {
+            XCUIDevice.shared.press(.home)
+            _ = app.wait(for: .runningBackground, timeout: 5)
+            app.activate()
+            _ = app.wait(for: .runningForeground, timeout: 5)
+        }
     }
 
     private var isReady: Bool {
