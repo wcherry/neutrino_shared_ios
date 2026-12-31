@@ -93,11 +93,12 @@ public struct KeyQRImportView: View {
                         .padding(.bottom, 32)
                 }
             } else {
-                VStack(spacing: 16) {
+                CenteredScrollView { VStack(spacing: 16) {
                     Spacer()
                     Image(systemName: "qrcode.viewfinder")
                         .font(.system(size: 56))
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text("QR scanning isn't supported on this device.")
                         .font(.headline)
                         .multilineTextAlignment(.center)
@@ -106,19 +107,20 @@ public struct KeyQRImportView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Spacer()
-                }
+                } }
                 .padding(.horizontal, 32)
             }
         }
     }
 
     private func pinEntryView(qrString: String) -> some View {
-        VStack(spacing: 24) {
+        CenteredScrollView { VStack(spacing: 24) {
             Spacer()
 
             Image(systemName: "lock.fill")
                 .font(.system(size: 56))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
             Text("Enter your PIN")
                 .font(.title2)
@@ -133,6 +135,7 @@ public struct KeyQRImportView: View {
             SecureField("PIN", text: $pin)
                 .textFieldStyle(.roundedBorder)
                 .keyboardType(.numberPad)
+                .accessibilityLabel("PIN")
                 .padding(.horizontal, 32)
 
             if isDecrypting {
@@ -154,15 +157,16 @@ public struct KeyQRImportView: View {
             }
 
             Spacer()
-        }
+        } }
     }
 
     private func successView(keyVersion: String, note: String?) -> some View {
-        VStack(spacing: 16) {
+        CenteredScrollView { VStack(spacing: 16) {
             Spacer()
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 72))
                 .foregroundStyle(.green)
+                .accessibilityHidden(true)
             Text("Key imported (version \(keyVersion))")
                 .font(.headline)
                 .multilineTextAlignment(.center)
@@ -177,16 +181,17 @@ public struct KeyQRImportView: View {
                     .padding(.horizontal, 32)
             }
             Spacer()
-        }
+        } }
     }
 
     private func errorView(message: String) -> some View {
-        VStack(spacing: 24) {
+        CenteredScrollView { VStack(spacing: 24) {
             Spacer()
 
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.red)
+                .accessibilityHidden(true)
 
             Text("Import Failed")
                 .font(.title2)
@@ -212,7 +217,7 @@ public struct KeyQRImportView: View {
             .padding(.horizontal, 32)
 
             Spacer()
-        }
+        } }
     }
 
     // MARK: - Key file

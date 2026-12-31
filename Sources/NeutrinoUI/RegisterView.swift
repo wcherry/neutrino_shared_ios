@@ -55,7 +55,8 @@ public struct RegisterView: View {
                     Spacer().frame(height: 24)
 
                     Text("Create your Neutrino account")
-                        .font(.system(size: 26, weight: .bold))
+                        .font(.title.bold())
+                        .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(Color(.label))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
@@ -65,6 +66,8 @@ public struct RegisterView: View {
                     Text("Free forever \u{00B7} No credit card required")
                         .font(.footnote)
                         .foregroundStyle(Color(.secondaryLabel))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
 
                     Spacer().frame(height: 32)
 
@@ -109,7 +112,7 @@ public struct RegisterView: View {
                 .onSubmit { focusedField = .email }
                 .brandFieldStyle()
 
-            TextField("you@example.com", text: $email)
+            TextField("Email", text: $email)
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
@@ -119,7 +122,7 @@ public struct RegisterView: View {
                 .onSubmit { focusedField = .password }
                 .brandFieldStyle()
 
-            BrandPasswordField("At least \(Self.minimumPasswordLength) characters",
+            BrandPasswordField("Password",
                                text: $password,
                                focus: $focusedField,
                                field: .password,
@@ -128,7 +131,7 @@ public struct RegisterView: View {
                 focusedField = .confirmPassword
             }
 
-            BrandPasswordField("Re-enter your password",
+            BrandPasswordField("Confirm password",
                                text: $confirmPassword,
                                focus: $focusedField,
                                field: .confirmPassword,
@@ -159,9 +162,14 @@ public struct RegisterView: View {
         if let error = authService.registerError {
             InlineError(error)
         } else if tooShort {
-            InlineError("Password must be at least \(Self.minimumPasswordLength) characters.")
+            InlineError("Password must be at least \(Self.minimumPasswordLength) characters.", announces: false)
         } else if mismatch {
-            InlineError("Passwords do not match.")
+            InlineError("Passwords do not match.", announces: false)
+        } else if password.isEmpty {
+            Text("Use a password of at least \(Self.minimumPasswordLength) characters.")
+                .font(.footnote)
+                .foregroundStyle(Color(.secondaryLabel))
+                .multilineTextAlignment(.center)
         }
     }
 
@@ -179,21 +187,22 @@ public struct RegisterView: View {
             // shown once and is the only copy of the key.
             Text("Your files are end-to-end encrypted. Your key is created on this device right "
                  + "after you sign up, and you\u{2019}ll be shown a recovery kit to save.")
-                .font(.system(size: 12))
-                .foregroundStyle(Color(.tertiaryLabel))
+                .font(.caption)
+                .foregroundStyle(Color(.secondaryLabel))
                 .multilineTextAlignment(.center)
 
             Text(LoginView.agreement(by: "creating an account"))
-                .font(.system(size: 12))
-                .foregroundStyle(Color(.tertiaryLabel))
+                .font(.caption)
+                .foregroundStyle(Color(.secondaryLabel))
                 .tint(brand.accent)
                 .multilineTextAlignment(.center)
 
             // The same account exists on whichever server the login screen is pointed at, so
             // sign-up honours that choice rather than quietly using the default.
             Text("Server: \(NeutrinoStorage.serverHost)")
-                .font(.system(size: 11))
-                .foregroundStyle(Color(.tertiaryLabel))
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color(.secondaryLabel))
         }
         .padding(.horizontal, 32)
         .padding(.bottom, 48)

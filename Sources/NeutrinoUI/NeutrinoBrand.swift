@@ -35,10 +35,8 @@ public struct NeutrinoBrand: Sendable {
 
     // MARK: - Colour
 
-    /// Two-stop gradient for the sign-in button. The first stop is also the app's `accent`, which
-    /// tints the progress spinner and the "Create Account" link, so it should be the app's primary
-    /// identity colour — and, because both of those put it against white or under white text, one
-    /// that is dark enough to read that way.
+    /// The app's two identity colours, the primary one first. ``buttonGradient`` and ``accent`` are
+    /// made from them, darkened or lightened as far as it takes for text to be read.
     public let gradient: [Color]
 
     /// Two-stop gradient for the logo tile, when it differs from `gradient`.
@@ -102,8 +100,22 @@ public struct NeutrinoBrand: Sendable {
 
     // MARK: - Derived
 
-    /// The identity colour — the gradient's first stop, or indigo for a single-stop gradient.
-    public var accent: Color { gradient.first ?? Color(.systemIndigo) }
+    /// The identity colour — the gradient's first stop — for links and spinners: dark enough to read on
+    /// white, and light enough on black. The system's green on white is 2.2:1, where text needs 4.5.
+    public var accent: Color {
+        let color = UIColor(gradient.first ?? Color(.systemIndigo))
+        return Color(UIColor { traits in
+            color.resolvedColor(with: traits).readable(on: traits.userInterfaceStyle == .dark ? .black : .white)
+        })
+    }
+
+    /// What the sign-in button is filled with, under its white title.
+    public var buttonGradient: [Color] {
+        gradient.map { stop in
+            let color = UIColor(stop)
+            return Color(UIColor { color.resolvedColor(with: $0).readable(on: .white) })
+        }
+    }
 
     /// The logo tile's own identity colour, for the glow cast behind it. Follows `logoGradient`
     /// rather than `accent` so the glow matches the tile it comes from.
@@ -261,6 +273,18 @@ public extension NeutrinoBrand {
             TrustRow(icon: "key.fill",         title: "Only you hold your keys",      color: Color(.systemIndigo)),
         ]
     )
+}
+
+// MARK: - Contrast
+
+private extension UIColor {
+
+    func readable(on background: ContrastColor) -> UIColor {
+        var (red, green, blue, alpha) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let color = ContrastColor(red: red, green: green, blue: blue).readable(on: background)
+        return UIColor(red: color.red, green: color.green, blue: color.blue, alpha: alpha)
+    }
 }
 
 #endif

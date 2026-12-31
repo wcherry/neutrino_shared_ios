@@ -54,6 +54,8 @@ public struct TrustRowView: View {
 
     private let row: NeutrinoBrand.TrustRow
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     public init(_ row: NeutrinoBrand.TrustRow) {
         self.row = row
     }
@@ -71,11 +73,12 @@ public struct TrustRowView: View {
             }
 
             Text(row.title)
-                .font(.system(size: 15, weight: .regular))
+                .font(.subheadline)
                 .foregroundStyle(Color(.label))
                 // Held to one line so every row is the same height. The carousel shows them in a
                 // fixed frame, and a title that wrapped on a narrow device would be clipped by it.
-                .lineLimit(1)
+                // At the largest text sizes the rows are listed instead, and wrap.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.85)
 
             Spacer()
@@ -104,7 +107,9 @@ public struct TrustRowCarousel: View {
     private let dwell: Duration
 
     /// One row's natural height. Fixed so the surrounding layout does not shift as rows swap.
-    private static let rowHeight: CGFloat = 36
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 36
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// How far a row travels as it arrives and leaves. Small on purpose: this sits above the
     /// credential fields and should not pull the eye away from them.
@@ -120,6 +125,18 @@ public struct TrustRowCarousel: View {
     }
 
     public var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 16) { ForEach(rows) { TrustRowView($0) } }
+            } else {
+                carousel
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(rows.map(\.title).joined(separator: ", "))
+    }
+
+    private var carousel: some View {
         ZStack {
             if let row = rows.indices.contains(index) ? rows[index] : rows.first {
                 TrustRowView(row)
@@ -127,14 +144,12 @@ public struct TrustRowCarousel: View {
                     .transition(transition)
             }
         }
-        .frame(height: Self.rowHeight)
+        .frame(height: max(36, rowHeight))
         // The rows leave through the top and bottom edges of that frame; without this they are
         // drawn over whatever sits above and below during the swap.
         .clipped()
         .animation(.easeInOut(duration: 0.45), value: index)
         .task(id: rows.count) { await cycle() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rows.map(\.title).joined(separator: ", "))
     }
 
     private var transition: AnyTransition {
@@ -233,6 +248,8 @@ public struct BrandPasswordField<Field: Hashable>: View {
     /// left visible across a re-presented sheet is not something the user asked for.
     @State private var isRevealed = false
 
+    /// - Parameter placeholder: the field's name, short enough to fit at the largest text size. It is what
+    ///   VoiceOver and Voice Control call it too, so advice ("At least 8 characters") goes beside the field.
     public init(_ placeholder: String,
                 text: Binding<String>,
                 focus: FocusState<Field?>.Binding,
@@ -279,8 +296,8 @@ public struct BrandPasswordField<Field: Hashable>: View {
                 Image(systemName: isRevealed ? "eye.slash" : "eye")
                     .foregroundStyle(.secondary)
                     // The glyphs differ in width, so the field's text would shift as it toggles.
-                    .frame(width: 22)
-                    .contentShape(Rectangle())
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle().inset(by: -8))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isRevealed ? "Hide password" : "Show password")
@@ -324,28 +341,33 @@ public struct BrandButton: View {
                 .progressViewStyle(.circular)
                 .scaleEffect(1.1)
                 .tint(brand.accent)
-                .frame(height: 52)
+                .accessibilityLabel(title)
+                .frame(minHeight: 52)
                 .frame(maxWidth: .infinity)
         } else {
             Button(action: action) {
                 HStack(spacing: 10) {
                     if let icon {
                         Image(systemName: icon)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.headline)
+                            .accessibilityHidden(true)
                     }
                     Text(title)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.white)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity)
-                .frame(height: 52)
+                .frame(minHeight: 52)
                 // The `@ViewBuilder` form of `background`, and not `background(_:)`, deliberately.
                 // `LinearGradient` is both a `View` and a `ShapeStyle`; both protocols declare
                 // `opacity(_:)`, and `background(_:)` takes either — so the plain form has two
                 // equally good readings and the compiler refuses to pick ("ambiguous use of
                 // 'opacity'"). A `@ViewBuilder` closure admits only the `View` one.
                 .background {
-                    LinearGradient(colors: brand.gradient, startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: brand.buttonGradient, startPoint: .leading, endPoint: .trailing)
                         .opacity(isEnabled ? 1 : 0.5)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -363,21 +385,28 @@ public struct BrandButton: View {
 public struct InlineError: View {
 
     private let message: String
+    private let announces: Bool
 
-    public init(_ message: String) {
+    /// - Parameter announces: false for advice that comes and goes while someone types.
+    public init(_ message: String, announces: Bool = true) {
         self.message = message
+        self.announces = announces
     }
 
     public var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Color(.systemRed))
+                .accessibilityHidden(true)
+            // Not red: the system red is too light on white for text this small. The sign carries the colour.
             Text(message)
-                .font(.system(size: 14))
-                .foregroundStyle(Color(.systemRed))
+                .font(.subheadline)
+                .foregroundStyle(Color(.label))
                 .multilineTextAlignment(.center)
         }
         .transition(.opacity)
+        .onAppear { if announces { Announcement.post(message) } }
+        .onChange(of: message) { if announces { Announcement.post($0) } }
     }
 }
 

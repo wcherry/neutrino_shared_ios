@@ -83,6 +83,37 @@ final class KeyProvisioningServiceTests: XCTestCase {
         XCTAssertEqual(body["publicKey"], stored.publicKey)
     }
 
+    /// A screen drawn again while the kit is on it asks a second time. Being told that there is a key
+    /// already would lose the only copy of it.
+    func testTheKitIsGivenAgainUntilItIsSaved() async throws {
+        stubFreshAccount()
+
+        async let first = sut.setUpIdentity()
+        async let second = sut.setUpIdentity()
+        let kits = try await [first, second]
+        let third = try await sut.setUpIdentity()
+
+        XCTAssertEqual(kits, [third, third])
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.url?.path == Self.publishPath }.count, 1)
+
+        sut.recoveryKitSaved()
+        do {
+            _ = try await sut.setUpIdentity()
+            XCTFail("the kit is still held after it was saved")
+        } catch KeyProvisioningError.deviceAlreadyHasKey {}
+    }
+
+    func testTheKitIsNotShownToAnotherAccount() async throws {
+        stubFreshAccount()
+        _ = try await sut.setUpIdentity()
+        TestTokens.remove()
+
+        do {
+            _ = try await sut.setUpIdentity()
+            XCTFail("the kit was shown to someone who isn't signed in")
+        } catch KeyProvisioningError.notAuthenticated {}
+    }
+
     /// The account is checked before anything is minted, and the key is published after it is
     /// stored — publishing first would advertise a key a failed write means this device cannot use.
     func testProvisioningChecksTheAccountBeforePublishing() async throws {

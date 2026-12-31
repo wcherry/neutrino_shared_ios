@@ -39,6 +39,8 @@ let package = Package(
         .library(name: "NeutrinoUI",     targets: ["NeutrinoUI"]),
         .library(name: "NeutrinoOOXML",  targets: ["NeutrinoOOXML"]),
         .library(name: "NeutrinoPrint",  targets: ["NeutrinoPrint"]),
+        // For the UI tests of the apps, never for an app.
+        .library(name: "NeutrinoAudit",  targets: ["NeutrinoAudit"]),
     ],
     dependencies: [
         .package(url: "https://github.com/jedisct1/swift-sodium", from: "0.9.1"),
@@ -61,6 +63,7 @@ let package = Package(
         .target(name: "NeutrinoUI", dependencies: ["NeutrinoCore", "NeutrinoAuth", "NeutrinoCrypto"]),
         .target(name: "NeutrinoOOXML"),
         .target(name: "NeutrinoPrint"),
+        .target(name: "NeutrinoAudit"),
 
         .testTarget(name: "NeutrinoCoreTests",   dependencies: ["NeutrinoCore"]),
         .testTarget(name: "NeutrinoAuthTests",   dependencies: ["NeutrinoAuth", "NeutrinoCore"]),

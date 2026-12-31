@@ -35,7 +35,7 @@ public struct LockScreenView: View {
             Color(.systemBackground)
                 .ignoresSafeArea()
 
-            VStack(spacing: 24) {
+            CenteredScrollView { VStack(spacing: 24) {
                 Image(systemName: iconName)
                     .font(.system(size: 56, weight: .light))
                     .foregroundStyle(brand.accent)
@@ -52,7 +52,6 @@ public struct LockScreenView: View {
                     if let error = biometricService.lastError {
                         Text(error.message)
                             .font(.footnote)
-                            .foregroundStyle(.red)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
                     }
@@ -61,7 +60,7 @@ public struct LockScreenView: View {
                         Task { await biometricService.unlock() }
                     } label: {
                         if biometricService.isAuthenticating {
-                            ProgressView().frame(maxWidth: .infinity)
+                            ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Unlocking")
                         } else {
                             Text("Unlock with \(biometricService.biometryName)")
                                 .frame(maxWidth: .infinity)
@@ -74,7 +73,7 @@ public struct LockScreenView: View {
                     .padding(.horizontal, 48)
                     .padding(.top, 8)
                 }
-            }
+            } }
         }
         .transition(.opacity)
         // Only auto-prompt when actually locked. Prompting while merely obscured would fire a Face
