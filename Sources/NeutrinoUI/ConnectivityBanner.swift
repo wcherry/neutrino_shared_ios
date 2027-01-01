@@ -66,6 +66,10 @@ public struct ConnectivityBanner: View {
         .frame(maxWidth: .infinity)
         .clipped()
         .animation(.easeInOut(duration: 0.25), value: state)
+        // Not the counts of a sync going on: they would talk over everything else.
+        .onChange(of: state) { state in
+            if let state, [.offline, .failed, .reconnected].contains(state.kind) { Announcement.post(state.message) }
+        }
         .task(id: isOnline) { await track(isOnline: isOnline) }
     }
 

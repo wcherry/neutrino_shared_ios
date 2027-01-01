@@ -106,7 +106,7 @@ public struct AddTVView: View {
     private func confirmStep(_ offer: TVPairingOffer) -> some View {
         ScrollView {
             VStack(spacing: 20) {
-                Image(systemName: "tv").font(.system(size: 56)).foregroundStyle(.tint)
+                Image(systemName: "tv").font(.system(size: 56)).foregroundStyle(.tint).accessibilityHidden(true)
                 Text("Set up \(Self.label(offer))?").font(.title2.bold()).multilineTextAlignment(.center)
                 Text("The TV will be signed in to your account and hold your encryption key. Anyone using it can see your photos, and the key opens all your encrypted Neutrino files.")
                     .multilineTextAlignment(.center)
@@ -163,8 +163,8 @@ public struct AddTVView: View {
     // MARK: Step 4 — done
 
     private func sentStep(_ offer: TVPairingOffer) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
+        CenteredScrollView { VStack(spacing: 20) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green).accessibilityHidden(true)
             Text("Finish on your TV").font(.title2.bold())
             Text("\(Self.label(offer)) is showing your account. Press OK on the remote to finish.")
                 .multilineTextAlignment(.center)
@@ -172,17 +172,17 @@ public struct AddTVView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
         }
-        .padding(24)
+        .padding(24) }
     }
 
     private func failedStep(_ reason: String) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: 48)).foregroundStyle(.orange)
+        CenteredScrollView { VStack(spacing: 20) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 48)).foregroundStyle(.orange).accessibilityHidden(true)
             Text(reason).multilineTextAlignment(.center)
             Button("Scan Again") { step = .scanning }
                 .buttonStyle(.borderedProminent)
         }
-        .padding(24)
+        .padding(24) }
     }
 
     private func message(_ text: String, busy: Bool) -> some View {

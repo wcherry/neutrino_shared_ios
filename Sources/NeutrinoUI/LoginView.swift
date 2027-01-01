@@ -42,6 +42,8 @@ public struct LoginView: View {
     /// What waits for the user to accept an unencrypted server.
     @State private var pendingConsent: (() -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     @FocusState private var focusedField: Field?
 
     private enum Field { case email, password, totp, server }
@@ -67,22 +69,25 @@ public struct LoginView: View {
                 Spacer().frame(height: 32)
 
                 Text(brand.title)
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.largeTitle.bold())
                     .foregroundStyle(Color(.label))
                     .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
 
                 Spacer().frame(height: 10)
 
                 Text(brand.tagline)
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.body)
                     .foregroundStyle(Color(.secondaryLabel))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
 
-                Spacer().frame(height: 48)
-
-                TrustRowCarousel(rows: brand.trustRows)
-                    .padding(.horizontal, 40)
+                // At the largest text sizes the lines would push the form off the screen: they come after it.
+                if !typeSize.isAccessibilitySize {
+                    Spacer().frame(height: 48)
+                    TrustRowCarousel(rows: brand.trustRows)
+                        .padding(.horizontal, 40)
+                }
 
                 Spacer().frame(height: 40)
 
@@ -97,6 +102,12 @@ public struct LoginView: View {
                 Spacer().frame(height: 24)
 
                 actions
+
+                if typeSize.isAccessibilitySize {
+                    TrustRowCarousel(rows: brand.trustRows)
+                        .padding(.horizontal, 32)
+                        .padding(.bottom, 48)
+                }
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -138,8 +149,9 @@ public struct LoginView: View {
             if config.supportsTwoFactor && authService.requiresTwoFactorCode {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.shield")
+                        .accessibilityHidden(true)
                         .foregroundStyle(Color(.secondaryLabel))
-                        .frame(width: 20)
+                        .frame(minWidth: 20)
                     TextField("Authentication code", text: $totpCode)
                         .keyboardType(.numberPad)
                         .textContentType(.oneTimeCode)
@@ -163,6 +175,7 @@ public struct LoginView: View {
                             // share extension resolves the same host from both binaries.
                             NeutrinoStorage.setServerHost(newValue)
                         }
+                        .accessibilityLabel("Server address")
                         .brandFieldStyle()
 
                     if connection.safety != .secure {
@@ -175,16 +188,17 @@ public struct LoginView: View {
                     // what the account's device list will show.
                     Text("This device will register as \u{201C}\(DeviceIdentity.deviceName)\u{201D}.")
                         .font(.footnote)
-                        .foregroundStyle(Color(.tertiaryLabel))
+                        .foregroundStyle(Color(.secondaryLabel))
                 }
                 .padding(.top, 8)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "server.rack")
+                        .accessibilityHidden(true)
                         .foregroundStyle(Color(.secondaryLabel))
-                        .frame(width: 20)
+                        .frame(minWidth: 20)
                     Text("Server")
-                        .font(.system(size: 15))
+                        .font(.subheadline)
                         .foregroundStyle(Color(.secondaryLabel))
                 }
             }
@@ -209,15 +223,19 @@ public struct LoginView: View {
                         action: submit)
 
             if config.supportsRegistration {
-                Button("Create Account") { withConsent { showRegister = true } }
-                    .font(.system(size: 16, weight: .medium))
+                Button { withConsent { showRegister = true } } label: {
+                    Text("Create Account")
+                        .font(.callout.weight(.medium))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
                     .tint(brand.accent)
                     .disabled(authService.isLoggingIn)
             }
 
             Text(Self.agreement(by: "signing in"))
-                .font(.system(size: 12))
-                .foregroundStyle(Color(.tertiaryLabel))
+                .font(.caption)
+                .foregroundStyle(Color(.secondaryLabel))
                 .tint(brand.accent)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 8)

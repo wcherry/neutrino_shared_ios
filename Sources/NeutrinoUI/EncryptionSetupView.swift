@@ -110,11 +110,12 @@ public struct EncryptionSetupView: View {
                         .padding(12)
                         .background(Color(.secondarySystemBackground),
                                     in: RoundedRectangle(cornerRadius: 10))
-                        .accessibilityLabel("Recovery kit")
+                        .accessibleCode("Recovery kit", recoveryKit)
 
                     Button {
                         UIPasteboard.general.string = recoveryKit
                         copied = true
+                        Announcement.post("Copied")
                     } label: {
                         Label(copied ? "Copied" : "Copy Recovery Kit",
                               systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -133,6 +134,7 @@ public struct EncryptionSetupView: View {
                 // Dropped from memory as the dialog closes: it is reconstructible from the key
                 // only for as long as this view holds it, and holding it longer buys nothing.
                 recoveryKit = ""
+                service.recoveryKitSaved()
                 onDone()
             } label: {
                 Text("Done")
@@ -147,17 +149,21 @@ public struct EncryptionSetupView: View {
     }
 
     private var failed: some View {
+        CenteredScrollView { failure }
+    }
+
+    private var failure: some View {
         VStack(spacing: 20) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(.orange)
+                .accessibilityHidden(true)
 
             Text("Encryption setup")
                 .font(.title3.weight(.semibold))
 
             Text(error)
                 .font(.footnote)
-                .foregroundStyle(.red)
                 .multilineTextAlignment(.center)
 
             Text("Your account is ready \u{2014} only the encryption key is missing. You can carry "
@@ -187,6 +193,7 @@ public struct EncryptionSetupView: View {
             Image(systemName: "checkmark.shield.fill")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             Text("Your encryption key is ready")
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
@@ -201,11 +208,13 @@ public struct EncryptionSetupView: View {
         phase = .working
         error = ""
         do {
-            recoveryKit = try await service.provisionIdentity()
+            recoveryKit = try await service.setUpIdentity()
             phase = .ready
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
         } catch {
             self.error = error.localizedDescription
             phase = .failed
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
     }
 }

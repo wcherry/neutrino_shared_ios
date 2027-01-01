@@ -96,6 +96,7 @@ public struct DevicePairingView: View {
                         .frame(maxWidth: 260)
                         .padding()
                         .background(Color.white)
+                        .accessibilityLabel("QR code for the device that has your key")
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else {
                     ProgressView()
@@ -120,7 +121,6 @@ public struct DevicePairingView: View {
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.footnote)
-                        .foregroundStyle(.red)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                 }
@@ -153,10 +153,14 @@ public struct DevicePairingView: View {
                 Text("Confirmation code")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
 
                 Text(code)
-                    .font(.system(size: 40, weight: .semibold, design: .monospaced))
+                    .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
                     .kerning(6)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .accessibleCode("Confirmation code", code)
 
                 Text("Check that the other device shows this same code. If the codes differ, "
                      + "something is intercepting the transfer — stop and try again on a "

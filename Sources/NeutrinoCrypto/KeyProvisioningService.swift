@@ -165,6 +165,33 @@ public final class KeyProvisioningService: ObservableObject {
         return state == .unpublished
     }
 
+    // MARK: - Setting up
+
+    /// The kit that was made and that nobody has said they saved, and whose it is.
+    private var unsavedKit: (userID: String, kit: String)?
+    private var settingUp: Task<String, Error>?
+
+    /// ``provisionIdentity()`` for a screen, which can be thrown away and drawn again while the kit is on
+    /// it: turning the phone or changing the text size rebuilds the settings list it was opened from.
+    /// Asking again gives the same kit until ``recoveryKitSaved()``. Without that, the second screen would
+    /// say the device has a key already, and the only backup of it would be gone.
+    public func setUpIdentity() async throws -> String {
+        if let unsavedKit, unsavedKit.userID == AccessToken.currentUserID() { return unsavedKit.kit }
+        if let settingUp { return try await settingUp.value }
+        // Its own task, so that it finishes even if the screen that asked is gone by then.
+        let task = Task { () throws -> String in
+            defer { settingUp = nil }
+            let kit = try await provisionIdentity()
+            unsavedKit = AccessToken.currentUserID().map { ($0, kit) }
+            return kit
+        }
+        settingUp = task
+        return try await task.value
+    }
+
+    /// Forgets the kit. It is the key itself, so it isn't held any longer than it has to be.
+    public func recoveryKitSaved() { unsavedKit = nil }
+
     // MARK: - Provisioning
 
     /// Mint this account's identity key, store it, publish the public half, and return the
